@@ -1,0 +1,1489 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>每日报价存档</title>
+<script src="https://cdn.jsdelivr.net/npm/dexie@3.2.4/dist/dexie.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+:root {
+  --primary: #2b6cb0;
+  --primary-light: #ebf4ff;
+  --success: #38a169;
+  --danger: #e53e3e;
+  --gray-50: #f7fafc;
+  --gray-100: #edf2f7;
+  --gray-200: #e2e8f0;
+  --gray-500: #a0aec0;
+  --gray-700: #4a5568;
+  --gray-900: #1a202c;
+}
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  background: var(--gray-50);
+  color: var(--gray-900);
+  padding-bottom: 72px;
+  min-height: 100vh;
+}
+/* Header */
+.header {
+  background: var(--primary);
+  color: white;
+  padding: 16px;
+  text-align: center;
+  position: sticky; top: 0; z-index: 100;
+  box-shadow: 0 2px 8px rgba(0,0,0,.15);
+}
+.header h1 { font-size: 18px; font-weight: 600; }
+.header .date { font-size: 13px; opacity: .8; }
+.header-btn {
+  background: rgba(255,255,255,.2); color: white; border: 1px solid rgba(255,255,255,.4);
+  border-radius: 6px; padding: 3px 10px; font-size: 12px; cursor: pointer;
+  white-space: nowrap; line-height: 1.5;
+}
+.header-btn:active { background: rgba(255,255,255,.35); }
+/* Bottom Nav */
+.bottom-nav {
+  position: fixed; bottom: 0; left: 0; right: 0;
+  background: white;
+  display: flex;
+  border-top: 1px solid var(--gray-200);
+  z-index: 100;
+  box-shadow: 0 -2px 8px rgba(0,0,0,.08);
+}
+.nav-item {
+  flex: 1; text-align: center; padding: 8px 4px;
+  font-size: 11px; color: var(--gray-500);
+  cursor: pointer; transition: .2s; user-select: none;
+  border: none; background: none;
+}
+.nav-item.active { color: var(--primary); font-weight: 600; }
+.nav-item .icon { font-size: 20px; display: block; margin-bottom: 2px; }
+/* Panels */
+.panel { display: none; padding: 12px; }
+.panel.active { display: block; }
+/* Cards */
+.card {
+  background: white;
+  border-radius: 10px;
+  padding: 16px;
+  margin-bottom: 12px;
+  box-shadow: 0 1px 4px rgba(0,0,0,.06);
+}
+.card-title {
+  font-size: 14px; font-weight: 600; color: var(--gray-700);
+  margin-bottom: 12px;
+}
+/* Form */
+.form-group { margin-bottom: 12px; }
+.form-group label {
+  display: block; font-size: 13px; color: var(--gray-700);
+  margin-bottom: 4px; font-weight: 500;
+}
+input[type="text"], input[type="number"], input[type="date"], select, textarea {
+  width: 100%; padding: 10px 12px;
+  border: 1px solid var(--gray-200); border-radius: 8px;
+  font-size: 15px; background: white;
+  transition: border-color .2s;
+  -webkit-appearance: none; appearance: none;
+}
+input:focus, select:focus, textarea:focus {
+  outline: none; border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-light);
+}
+textarea { resize: vertical; min-height: 80px; font-family: inherit; }
+/* Buttons */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 10px 20px; border-radius: 8px; font-size: 15px;
+  font-weight: 500; border: none; cursor: pointer;
+  transition: .2s; user-select: none;
+  width: 100%; margin-bottom: 8px;
+}
+.btn.primary { background: var(--primary); color: white; }
+.btn.primary:active { opacity: .8; }
+.btn.success { background: var(--success); color: white; }
+.btn.success:active { opacity: .8; }
+.btn.danger { background: var(--danger); color: white; }
+.btn.danger:active { opacity: .8; }
+.btn.outline {
+  background: white; color: var(--gray-700);
+  border: 1px solid var(--gray-200);
+}
+.btn.outline:active { background: var(--gray-100); }
+.btn-sm {
+  width: auto; padding: 6px 14px; font-size: 13px; margin-bottom: 0;
+}
+/* Batch input toggle */
+.batch-toggle {
+  display: flex; gap: 8px; margin-bottom: 12px;
+}
+.batch-toggle button {
+  flex: 1; padding: 8px; border-radius: 8px; border: 1px solid var(--gray-200);
+  background: white; font-size: 13px; cursor: pointer;
+}
+.batch-toggle button.active {
+  background: var(--primary); color: white; border-color: var(--primary);
+}
+/* Table */
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th { text-align: left; padding: 8px 10px; background: var(--gray-100); font-weight: 500; color: var(--gray-700); position: sticky; top: 0; }
+td { padding: 8px 10px; border-bottom: 1px solid var(--gray-100); }
+tr:active { background: var(--gray-50); }
+.price-up { color: var(--danger); }
+.price-down { color: var(--success); }
+.price-same { color: var(--gray-500); }
+/* Chart */
+.chart-wrap { position: relative; height: 250px; }
+/* Stats */
+.stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.stat-item {
+  background: var(--gray-50); border-radius: 8px; padding: 12px; text-align: center;
+}
+.stat-item .value { font-size: 20px; font-weight: 700; color: var(--primary); }
+.stat-item .label { font-size: 12px; color: var(--gray-500); margin-top: 2px; }
+/* Tag / autocomplete */
+.tag-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.tag {
+  background: var(--gray-100); padding: 4px 10px; border-radius: 20px;
+  font-size: 12px; cursor: pointer; color: var(--gray-700);
+  transition: .15s; border: 1px solid transparent;
+}
+.tag:active { background: var(--primary); color: white; border-color: var(--primary); }
+/* Toast */
+.toast {
+  position: fixed; top: 60px; left: 50%; transform: translateX(-50%);
+  background: var(--gray-900); color: white; padding: 10px 20px;
+  border-radius: 8px; font-size: 14px; z-index: 999;
+  opacity: 0; transition: opacity .3s;
+  pointer-events: none; max-width: 90%;
+}
+.toast.show { opacity: 1; }
+/* Search bar */
+.search-bar {
+  display: flex; gap: 8px; margin-bottom: 12px;
+}
+.search-bar input { flex: 1; }
+/* Quick select */
+.quick-select {
+  display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px;
+  max-height: 120px; overflow-y: auto;
+}
+/* Empty state */
+.empty-state {
+  text-align: center; padding: 40px 20px; color: var(--gray-500);
+}
+.empty-state .icon { font-size: 48px; margin-bottom: 12px; }
+.empty-state p { font-size: 14px; }
+/* Price change indicator */
+.change-indicator { font-size: 12px; margin-left: 6px; }
+/* Batch preview */
+.batch-preview {
+  background: var(--gray-50); border-radius: 8px; padding: 8px 12px;
+  font-size: 13px; color: var(--gray-700); max-height: 250px; overflow-y: auto;
+  margin-bottom: 8px;
+}
+.batch-preview .item { padding: 4px 0; border-bottom: 1px solid var(--gray-100); }
+.batch-preview .item:last-child { border: none; }
+/* Scrollable product list for trend chart */
+.product-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+  max-height: 160px; overflow-y: auto;
+}
+.product-grid button {
+  text-align: left; padding: 6px 10px; border-radius: 6px;
+  border: 1px solid var(--gray-200); background: white;
+  font-size: 12px; cursor: pointer; transition: .15s;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.product-grid button:active, .product-grid button.selected {
+  background: var(--primary); color: white; border-color: var(--primary);
+}
+/* History list */
+.history-item {
+  padding: 10px 0; border-bottom: 1px solid var(--gray-100);
+  display: flex; justify-content: space-between; align-items: center;
+}
+.history-item:last-child { border: none; }
+.history-item .name { font-weight: 500; }
+.history-item .price { font-size: 16px; font-weight: 600; }
+.history-item .date { font-size: 12px; color: var(--gray-500); }
+/* Import modal */
+.modal-overlay {
+  display: none; position: fixed; inset: 0;
+  background: rgba(0,0,0,.4); z-index: 200;
+  justify-content: center; align-items: center;
+  padding: 20px;
+}
+.modal-overlay.show { display: flex; }
+.modal {
+  background: white; border-radius: 12px; padding: 20px;
+  width: 100%; max-width: 400px; max-height: 80vh; overflow-y: auto;
+}
+.modal h3 { font-size: 16px; margin-bottom: 12px; }
+/* Price change report */
+.report-highlight {
+  background: #fffbeb; border: 1px solid #fde68a; border-radius: 10px;
+  padding: 12px; margin-bottom: 12px;
+}
+.report-highlight .title { font-size: 14px; font-weight: 600; margin-bottom: 8px; }
+.report-highlight .date-info { font-size: 12px; color: var(--gray-500); margin-bottom: 8px; }
+.report-item {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 6px 0; border-bottom: 1px solid #fef3c7; font-size: 13px;
+}
+.report-item:last-child { border: none; }
+.report-item .r-name { font-weight: 500; flex: 2; }
+.report-item .r-old { color: var(--gray-500); flex: 1; text-align: center; text-decoration: line-through; }
+.report-item .r-new { font-weight: 600; flex: 1; text-align: center; }
+.report-item .r-change { flex: 1; text-align: right; font-weight: 600; }
+.report-up { color: var(--danger); }
+.report-down { color: var(--success); }
+.report-none { color: var(--gray-500); font-style: italic; text-align: center; padding: 12px; }
+.report-close {
+  float: right; cursor: pointer; font-size: 18px; color: var(--gray-500);
+  line-height: 1; padding: 0 4px;
+}
+.report-close:hover { color: var(--gray-900); }
+.hidden { display: none !important; }
+/* Responsive */
+@media (min-width: 600px) {
+  .panel { max-width: 600px; margin: 0 auto; }
+}
+</style>
+</head>
+<body>
+
+<!-- Header -->
+<div class="header">
+  <h1>📋 每日报价存档</h1>
+  <div style="display:flex;justify-content:center;align-items:center;gap:8px;margin-top:2px">
+    <div class="date" id="headerDate"></div>
+    <button class="header-btn" onclick="showPriceChangeReport(todayStr())">📊 今日变化</button>
+  </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<!-- ===================== Panel: 录入 ===================== -->
+<div class="panel active" id="panelEntry">
+  <div class="card">
+    <div class="card-title">📝 录入报价</div>
+    <div class="batch-toggle">
+      <button class="active" data-mode="single" onclick="switchMode('single')">单个录入</button>
+      <button data-mode="batch" onclick="switchMode('batch')">批量录入</button>
+      <button data-mode="excel" onclick="switchMode('excel')">Excel导入</button>
+    </div>
+
+    <!-- Single mode -->
+    <div id="modeSingle">
+      <div class="form-group">
+        <label>品名</label>
+        <input type="text" id="inputName" placeholder="输入品名..." autocomplete="off">
+        <div class="tag-list" id="suggestions"></div>
+      </div>
+      <div class="form-group">
+        <label>价格</label>
+        <input type="number" id="inputPrice" placeholder="请输入价格" step="0.01">
+      </div>
+      <div class="form-group">
+        <label>报价日期</label>
+        <input type="date" id="inputDate">
+      </div>
+      <button class="btn primary" onclick="addSingle()">✓ 保存报价</button>
+    </div>
+
+    <!-- Batch mode -->
+    <div id="modeBatch" style="display:none">
+      <div class="form-group">
+        <label>批量粘贴 — 支持中文逗号 <code>，</code>、英文逗号 <code>,</code>、换行分隔。每段 = 品名 + 末尾价格</label>
+        <textarea id="batchText" placeholder="示例：软中535，硬中347，牡丹137
+
+或一行一个：
+软中535
+硬中347
+牡丹137
+
+格式灵活：品名+价格" rows="5" onclick="this.select()"></textarea>
+      </div>
+      <div class="form-group">
+        <label>报价日期</label>
+        <input type="date" id="batchDate">
+      </div>
+      <div id="batchPreview" style="display:none"></div>
+      <button class="btn success" onclick="addBatch()">✓ 批量保存 (<span id="batchCount">0</span> 条)</button>
+    </div>
+
+    <!-- Excel import mode -->
+    <div id="modeExcel" style="display:none">
+      <div class="form-group">
+        <label>选择 Excel 文件 (.xlsx / .xls)</label>
+        <input type="file" id="excelFile" accept=".xlsx,.xls" style="display:none" onchange="handleExcelFile(event)">
+        <div style="display:flex;gap:8px">
+          <button class="btn outline" style="flex:1;margin-bottom:0" onclick="document.getElementById('excelFile').click()">📂 选择文件</button>
+          <span id="excelFileName" style="flex:2;line-height:40px;font-size:13px;color:var(--gray-500);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">未选择文件</span>
+        </div>
+      </div>
+      <div class="form-group" id="excelColumnMapping" style="display:none">
+        <label>列映射（自动识别，可调整）</label>
+        <div style="display:flex;gap:8px">
+          <select id="excelNameCol" style="flex:1" onchange="updateExcelPreview()"></select>
+          <select id="excelPriceCol" style="flex:1" onchange="updateExcelPreview()"></select>
+          <select id="excelDateCol" style="flex:1" onchange="toggleExcelDateMode();updateExcelPreview()">
+            <option value="-1">— 统一日期 —</option>
+          </select>
+        </div>
+        <div style="display:flex;font-size:12px;color:var(--gray-500);margin-top:4px">
+          <span style="flex:1;text-align:center">品名列</span>
+          <span style="flex:1;text-align:center">价格列</span>
+          <span style="flex:1;text-align:center">日期列（选填）</span>
+        </div>
+      </div>
+      <div class="form-group" id="excelManualDateGroup">
+        <label>报价日期 <span style="color:var(--gray-500);font-size:12px">（未选日期列时使用此日期）</span></label>
+        <input type="date" id="excelDate">
+      </div>
+      <div id="excelPreview" style="display:none"></div>
+      <button class="btn success" id="excelImportBtn" onclick="importExcel()" disabled>✓ 导入数据 (<span id="excelCount">0</span> 条)</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">⚡ 快捷录入</div>
+    <p style="font-size:13px;color:var(--gray-500);margin-bottom:8px">点击品名自动填入，只需输入价格即可保存</p>
+    <div class="quick-select" id="quickProducts"></div>
+  </div>
+
+  <div class="card report-highlight hidden" id="reportCard">
+    <span class="report-close" onclick="hideReport()">&times;</span>
+    <div class="title">📈 环比变化报告</div>
+    <div class="date-info" id="reportDateInfo"></div>
+    <div id="reportContent"></div>
+  </div>
+</div>
+
+<!-- ===================== Panel: 趋势 ===================== -->
+<div class="panel" id="panelTrend">
+  <div class="card">
+    <div class="card-title">📈 价格趋势</div>
+    <div class="form-group">
+      <label>选择品名</label>
+      <input type="text" id="trendSearch" placeholder="搜索品名..." oninput="filterTrendProducts()">
+      <div class="product-grid" id="trendProductList"></div>
+    </div>
+    <div id="trendStats" class="stats-grid" style="margin-bottom:12px"></div>
+    <div class="chart-wrap">
+      <canvas id="priceChart"></canvas>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== Panel: 查询 ===================== -->
+<div class="panel" id="panelQuery">
+  <div class="card">
+    <div class="card-title">🔍 查询历史价格</div>
+    <div class="search-bar">
+      <input type="text" id="querySearch" placeholder="搜索品名..." oninput="filterHistory()">
+      <input type="date" id="queryDate" onchange="filterHistory()">
+    </div>
+    <div class="search-bar">
+      <button class="btn-sm outline" onclick="clearQueryFilters()">清除筛选</button>
+      <span style="font-size:13px;color:var(--gray-500);margin-left:auto;line-height:36px" id="queryCount"></span>
+    </div>
+    <div id="historyList"></div>
+  </div>
+</div>
+
+<!-- ===================== Panel: 管理 ===================== -->
+<div class="panel" id="panelSettings">
+  <div class="card">
+    <div class="card-title">📊 数据概览</div>
+    <div class="stats-grid" id="overviewStats"></div>
+  </div>
+  <div class="card">
+    <div class="card-title">💾 数据管理</div>
+    <button class="btn success" onclick="exportData()">⬇ 导出数据 (JSON)</button>
+    <button class="btn outline" onclick="document.getElementById('importFile').click()">⬆ 导入数据</button>
+    <input type="file" id="importFile" accept=".json" style="display:none" onchange="importData(event)">
+    <button class="btn danger" onclick="confirmClear()">🗑 清空所有数据</button>
+  </div>
+  <div class="card">
+    <div class="card-title">📋 所有品名列表</div>
+    <p style="font-size:13px;color:var(--gray-500);margin-bottom:8px" id="productCountLabel"></p>
+    <div id="allProductsList"></div>
+  </div>
+</div>
+
+<!-- Bottom Nav -->
+<div class="bottom-nav">
+  <button class="nav-item active" data-panel="panelEntry">
+    <span class="icon">📝</span> 录入
+  </button>
+  <button class="nav-item" data-panel="panelTrend">
+    <span class="icon">📈</span> 趋势
+  </button>
+  <button class="nav-item" data-panel="panelQuery">
+    <span class="icon">🔍</span> 查询
+  </button>
+  <button class="nav-item" data-panel="panelSettings">
+    <span class="icon">⚙️</span> 管理
+  </button>
+</div>
+
+<script>
+// ======================== Database ========================
+// ---- Dual-mode data layer ----
+const IS_SERVER = window.location.protocol === 'http:' || window.location.protocol === 'https:';
+const API_BASE = window.location.origin;
+
+const DATA = {};
+
+if (IS_SERVER) {
+  // Server mode: use Flask API
+  DATA.loadAll = async () => {
+    const r = await fetch(API_BASE + '/api/prices');
+    return r.json();
+  };
+  DATA.add = async (item) => {
+    await fetch(API_BASE + '/api/prices', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify([item])
+    });
+  };
+  DATA.bulkAdd = async (items) => {
+    await fetch(API_BASE + '/api/prices', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(items)
+    });
+  };
+  DATA.getProductHistory = async (name) => {
+    const r = await fetch(API_BASE + '/api/prices/' + encodeURIComponent(name));
+    return r.json();
+  };
+  DATA.clear = async () => {
+    await fetch(API_BASE + '/api/clear', { method: 'POST' });
+  };
+  DATA.exportAll = async () => {
+    const r = await fetch(API_BASE + '/api/export');
+    return (await r.json()).records;
+  };
+  DATA.importRecords = async (records) => {
+    await fetch(API_BASE + '/api/import', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(records)
+    });
+  };
+  DATA.getStats = async () => {
+    const r = await fetch(API_BASE + '/api/stats');
+    return r.json();
+  };
+  DATA.getPricesByDate = async (date) => {
+    const r = await fetch(API_BASE + '/api/prices?date=' + encodeURIComponent(date));
+    return r.json();
+  };
+  DATA.checkHealth = async () => {
+    try {
+      const r = await fetch(API_BASE + '/api/health');
+      return r.ok;
+    } catch(e) { return false; }
+  };
+  console.log('[报价存档] 服务器模式', API_BASE);
+} else {
+  // Local mode: use Dexie/IndexedDB
+  const db = new Dexie('PriceDB');
+  db.version(1).stores({
+    prices: '++id, name, price, date'
+  });
+  DATA.loadAll = () => db.prices.orderBy('date').reverse().toArray();
+  DATA.add = (item) => db.prices.add(item);
+  DATA.bulkAdd = (items) => db.prices.bulkAdd(items);
+  DATA.getProductHistory = (name) => db.prices.where('name').equals(name).sortBy('date');
+  DATA.clear = () => db.prices.clear();
+  DATA.exportAll = () => db.prices.toArray();
+  DATA.importRecords = (records) => db.prices.bulkAdd(records);
+  DATA.getStats = async () => {
+    const total = allPrices.length;
+    const products = allNames.length;
+    const dates = new Set(allPrices.map(p => p.date)).size;
+    const latestDate = allPrices.length ? allPrices[0].date : '-';
+    return { total, products, dates, latestDate };
+  };
+  DATA.getPricesByDate = async (date) => {
+    const records = await db.prices.where('date').equals(date).toArray();
+    return records;
+  };
+  console.log('[报价存档] 本地模式 (IndexedDB)');
+}
+
+// ======================== State ========================
+let allPrices = [];
+let allNames = [];
+let currentChart = null;
+let selectedTrendName = null;
+
+// ======================== Init ========================
+document.addEventListener('DOMContentLoaded', async () => {
+  document.getElementById('headerDate').textContent = new Date().toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' });
+  document.getElementById('inputDate').value = todayStr();
+  document.getElementById('batchDate').value = todayStr();
+  document.getElementById('excelDate').value = todayStr();
+  await loadData();
+  renderQuickProducts();
+  renderTrendProductList();
+  renderHistory();
+  renderOverview();
+  renderAllProducts();
+  setupAutocomplete();
+  setupNav();
+  // Auto-show today's changes after page loads
+  setTimeout(() => showPriceChangeReport(todayStr()), 500);
+});
+
+function todayStr() {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+}
+
+async function loadData() {
+  allPrices = await DATA.loadAll();
+  const names = new Set();
+  allPrices.forEach(p => names.add(p.name));
+  allNames = Array.from(names).sort();
+}
+
+// ======================== Navigation ========================
+function setupNav() {
+  document.querySelectorAll('.nav-item').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById(btn.dataset.panel).classList.add('active');
+    });
+  });
+}
+
+// ======================== Toast ========================
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2000);
+}
+
+// ======================== Mode Switch ========================
+function switchMode(mode) {
+  document.querySelectorAll('.batch-toggle button').forEach(b => b.classList.remove('active'));
+  document.querySelector(`.batch-toggle button[data-mode="${mode}"]`).classList.add('active');
+  document.getElementById('modeSingle').style.display = mode === 'single' ? '' : 'none';
+  document.getElementById('modeBatch').style.display = mode === 'batch' ? '' : 'none';
+  document.getElementById('modeExcel').style.display = mode === 'excel' ? '' : 'none';
+}
+
+// ======================== Autocomplete ========================
+function setupAutocomplete() {
+  const input = document.getElementById('inputName');
+  input.addEventListener('input', () => {
+    const q = input.value.trim().toLowerCase();
+    const suggest = document.getElementById('suggestions');
+    if (!q || !allNames.length) { suggest.innerHTML = ''; return; }
+    const matches = allNames.filter(n => n.toLowerCase().includes(q)).slice(0, 8);
+    suggest.innerHTML = matches.map(n => `<span class="tag" onclick="selectName('${escHtml(n)}')">${escHtml(n)}</span>`).join('');
+  });
+  input.addEventListener('blur', () => {
+    setTimeout(() => document.getElementById('suggestions').innerHTML = '', 200);
+  });
+}
+function selectName(name) {
+  document.getElementById('inputName').value = name;
+  document.getElementById('suggestions').innerHTML = '';
+  document.getElementById('inputPrice').focus();
+}
+
+// ======================== Quick Products ========================
+function renderQuickProducts() {
+  const container = document.getElementById('quickProducts');
+  const names = allNames.slice(0, 30);
+  container.innerHTML = names.map(n => `<span class="tag" onclick="quickFill('${escHtml(n)}')">${escHtml(n)}</span>`).join('');
+}
+function quickFill(name) {
+  document.getElementById('inputName').value = name;
+  document.getElementById('inputPrice').focus();
+}
+
+// ======================== Add Single ========================
+async function addSingle() {
+  const name = document.getElementById('inputName').value.trim();
+  const price = parseFloat(document.getElementById('inputPrice').value);
+  const date = document.getElementById('inputDate').value;
+  if (!name) { showToast('请输入品名'); return; }
+  if (isNaN(price) || price <= 0) { showToast('请输入有效价格'); return; }
+  if (!date) { showToast('请选择日期'); return; }
+  await DATA.add({ name: name, price: price, date: date });
+  showToast('✓ "' + name + '" 已保存');
+  document.getElementById('inputName').value = '';
+  document.getElementById('inputPrice').value = '';
+  await loadData();
+  renderQuickProducts();
+  renderTrendProductList();
+  renderHistory();
+  renderOverview();
+  renderAllProducts();
+  showPriceChangeReport(date);
+}
+
+// ======================== Batch Parser (upgraded) ========================
+
+// Split text by newline, Chinese comma, or Western comma
+function splitBatchText(text) {
+  const segments = [];
+  const lines = text.split(/[\r\n]+/);
+  lines.forEach(line => {
+    line = line.trim();
+    if (!line) return;
+    const parts = line.split(/[，,]+/);
+    parts.forEach(p => {
+      p = p.trim();
+      if (p) segments.push(p);
+    });
+  });
+  return segments;
+}
+
+// Parse one segment: extract the trailing number as price, rest as name
+// Handles cases like:
+//   "软中535" → {name:"软中", price:535}
+//   "中华（细支3mg)1250" → {name:"中华（细支3mg)", price:1250}
+//   "329软557" → {name:"329软", price:557}
+//   "特醇双喜93.5" → {name:"特醇双喜", price:93.5}
+function parsePriceSegment(segment) {
+  segment = segment.trim();
+  if (!segment) return null;
+
+  // Strategy: find the LAST number (int or decimal) in the string.
+  // Greedy approach: .+? tries minimum chars, then price pattern + end anchor forces correct split
+  const match = segment.match(/^(.+?)(\d+(?:\.\d+)?)\s*$/);
+  if (match) {
+    let name = match[1].trim();
+    const price = parseFloat(match[2]);
+    // Clean trailing punctuation from name
+    name = name.replace(/[，,、。\s]+$/, '');
+    if (name && !isNaN(price) && price > 0) return { name, price };
+  }
+  return null;
+}
+
+document.getElementById('batchText').addEventListener('input', updateBatchPreview);
+
+function updateBatchPreview() {
+  const text = document.getElementById('batchText').value;
+  const segments = splitBatchText(text);
+  if (!segments.length) {
+    document.getElementById('batchPreview').style.display = 'none';
+    document.getElementById('batchCount').textContent = '0';
+    return;
+  }
+
+  const parsed = [];
+  const failed = [];
+  segments.forEach(seg => {
+    const p = parsePriceSegment(seg);
+    if (p) parsed.push(p);
+    else failed.push(seg);
+  });
+
+  const preview = document.getElementById('batchPreview');
+  const count = document.getElementById('batchCount');
+  count.textContent = parsed.length;
+
+  preview.style.display = '';
+  let html = '<div style="font-size:13px;margin-bottom:6px">';
+
+  if (parsed.length) {
+    html += '<span style="color:var(--success)">✓ ' + parsed.length + ' 条识别成功</span>';
+  }
+  if (failed.length) {
+    html += ' &nbsp; <span style="color:var(--danger)">⚠ ' + failed.length + ' 条未能识别</span>';
+  }
+  html += '</div>';
+
+  if (parsed.length) {
+    html += parsed.slice(0, 30).map((item, i) =>
+      '<div class="item">' + (i+1) + '. ' + escHtml(item.name) + ' → <strong>' + item.price + '</strong></div>'
+    ).join('');
+    if (parsed.length > 30) {
+      html += '<div style="color:var(--gray-500);font-size:12px">...共 ' + parsed.length + ' 条</div>';
+    }
+  }
+
+  if (failed.length) {
+    html += '<div style="margin-top:8px">';
+    html += failed.slice(0, 5).map(seg =>
+      '<div class="item" style="color:var(--danger)">✗ ' + escHtml(seg) + '</div>'
+    ).join('');
+    if (failed.length > 5) {
+      html += '<div style="color:var(--gray-500);font-size:12px">...还有 ' + (failed.length - 5) + ' 条</div>';
+    }
+    html += '</div>';
+  }
+
+  preview.innerHTML = html;
+}
+
+async function addBatch() {
+  const text = document.getElementById('batchText').value;
+  const date = document.getElementById('batchDate').value;
+  if (!date) { showToast('请选择日期'); return; }
+
+  const segments = splitBatchText(text);
+  if (!segments.length) { showToast('请输入报价数据'); return; }
+
+  const items = [];
+  const errors = [];
+  segments.forEach((seg, i) => {
+    const parsed = parsePriceSegment(seg);
+    if (parsed) items.push(parsed);
+    else errors.push(seg);
+  });
+
+  if (!items.length) { showToast('未识别到有效的品名+价格，检查格式是否如"软中535"'); return; }
+
+  const data = items.map(item => ({ name: item.name, price: item.price, date }));
+  await DATA.bulkAdd(data);
+
+  let msg = '✓ 成功保存 ' + items.length + ' 条记录';
+  if (errors.length) {
+    msg += '，' + errors.length + ' 段未能识别（如：' + errors.slice(0, 2).join('、') + '）';
+  }
+  showToast(msg);
+
+  // Clear
+  document.getElementById('batchText').value = '';
+  document.getElementById('batchPreview').style.display = 'none';
+  document.getElementById('batchCount').textContent = '0';
+
+  await loadData();
+  renderQuickProducts();
+  renderTrendProductList();
+  renderHistory();
+  renderOverview();
+  renderAllProducts();
+  showPriceChangeReport(date);
+}
+
+// ======================== Excel Import ========================
+let excelData = []; // raw parsed rows
+let excelHeaders = []; // column headers
+
+// Keywords for auto-detecting column types
+const NAME_KEYWORDS = ['品名', '名称', '商品', '产品', '品牌', '产品名称', '商品名称', '品种', '货品', '物料'];
+const PRICE_KEYWORDS = ['价格', '单价', '金额', '售价', '销售价', '批发价', '报价', '零售价'];
+const DATE_KEYWORDS = ['日期', '时间', '报价日期', 'date', 'Date', 'DATE', '日'];
+
+// Auto-detect column roles by header keywords and data types
+function guessColumns(rows) {
+  if (rows.length < 2) return { nameIdx: 0, priceIdx: 1, dateIdx: -1 };
+  const headerRow = rows[0];
+  let nameIdx = -1, priceIdx = -1, dateIdx = -1;
+
+  // Phase 1: match by header keywords
+  headerRow.forEach((h, i) => {
+    const hs = String(h).trim().toLowerCase();
+    if (nameIdx < 0 && NAME_KEYWORDS.some(k => hs === k || hs.includes(k))) nameIdx = i;
+    if (priceIdx < 0 && PRICE_KEYWORDS.some(k => hs === k || hs.includes(k))) priceIdx = i;
+    if (dateIdx < 0 && DATE_KEYWORDS.some(k => hs === k || hs.includes(k))) dateIdx = i;
+  });
+
+  // Phase 2: if not all found, look at data types in first rows
+  if (nameIdx < 0 || priceIdx < 0) {
+    for (let c = 0; c < headerRow.length; c++) {
+      if (c === dateIdx) continue;
+      let hasText = false, hasNumber = false, maybeDate = false;
+      for (let r = 1; r < Math.min(rows.length, 8); r++) {
+        const val = rows[r][c];
+        if (val === '' || val === null || val === undefined) continue;
+        const strVal = String(val).trim();
+        if (typeof val === 'number' && val > 40000 && val < 60000) { maybeDate = true; continue; }
+        if (!isNaN(parseFloat(strVal)) && /^[\d.]+$/.test(strVal)) { hasNumber = true; }
+        else { hasText = true; }
+      }
+      if (c === priceIdx || c === nameIdx) continue;
+      if (hasText && nameIdx < 0 && !hasNumber) nameIdx = c;
+      if (hasNumber && priceIdx < 0 && !hasText) priceIdx = c;
+      if (maybeDate && dateIdx < 0) dateIdx = c;
+    }
+  }
+
+  if (nameIdx < 0) nameIdx = 0;
+  if (priceIdx < 0) priceIdx = (nameIdx === 0) ? 1 : 0;
+  if (dateIdx < 0) dateIdx = -1;
+
+  return { nameIdx, priceIdx, dateIdx };
+}
+
+// Convert various date formats to YYYY-MM-DD string
+function toDateStr(val) {
+  if (val === null || val === undefined || val === '') return null;
+  // Handle Excel serial date number (days since 1900-01-01)
+  if (typeof val === 'number' && val > 1 && val < 100000) {
+    let serial = val;
+    if (serial > 60) serial -= 1; // Lotus 123 bug workaround
+    const date = new Date(Date.UTC(1899, 11, 30 + Math.floor(serial)));
+    if (!isNaN(date.getTime())) {
+      return date.getFullYear() + '-' +
+        String(date.getMonth() + 1).padStart(2, '0') + '-' +
+        String(date.getDate()).padStart(2, '0');
+    }
+  }
+  // Handle JS Date object
+  if (val instanceof Date && !isNaN(val.getTime())) {
+    return val.getFullYear() + '-' +
+      String(val.getMonth() + 1).padStart(2, '0') + '-' +
+      String(val.getDate()).padStart(2, '0');
+  }
+  // Handle string date
+  const str = String(val).trim();
+  if (!str) return null;
+  // Try YYYY-MM-DD, YYYY/MM/DD, YYYY年MM月DD日
+  let m = str.match(/^(\d{4})[-\/年](\d{1,2})[-\/月](\d{1,2})(?:日)?$/);
+  if (m) return m[1] + '-' + m[2].padStart(2,'0') + '-' + m[3].padStart(2,'0');
+  // Try MM/DD/YYYY, DD/MM/YYYY
+  m = str.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})$/);
+  if (m) {
+    if (parseInt(m[1]) > 12) {
+      return m[3] + '-' + m[2].padStart(2,'0') + '-' + m[1].padStart(2,'0'); // DD/MM/YYYY
+    }
+    return m[3] + '-' + m[1].padStart(2,'0') + '-' + m[2].padStart(2,'0'); // MM/DD/YYYY
+  }
+  return null;
+}
+
+
+// Matrix format detection + unpivot
+// Excel format: Row1 = [日期, 品名1, 品名2, ...], Row2+ = [日期值, 价格1, 价格2, ...]
+function detectMatrixAndUnpivot(rows) {
+  if (rows.length < 2 || rows[0].length < 3) return null;
+
+  const headers = rows[0];
+  const firstHeader = String(headers[0] || '').trim().toLowerCase();
+
+  // Check if first header is a date keyword
+  const isDateHeader = ['日期', '时间', 'date', '报价日期', '日'].some(
+    k => firstHeader === k || firstHeader.includes(k)
+  );
+  if (!isDateHeader) return null;
+
+  // Check if first column data looks like dates
+  let dateCount = 0, totalCheck = 0;
+  for (let r = 1; r < Math.min(rows.length, 10); r++) {
+    const val = rows[r][0];
+    if (val === '' || val === null || val === undefined) continue;
+    totalCheck++;
+    const ds = toDateStr(val);
+    if (ds) dateCount++;
+  }
+  if (totalCheck > 0 && dateCount < totalCheck * 0.5) return null;
+
+  // Check if remaining columns have text headers and numeric data
+  let nameCols = [];
+  for (let c = 1; c < headers.length; c++) {
+    const name = String(headers[c] || '').trim();
+    if (!name) continue;
+    // Check if this column has numbers below
+    let hasNumbers = false;
+    for (let r = 1; r < Math.min(rows.length, 5); r++) {
+      const val = parseFloat(rows[r][c]);
+      if (!isNaN(val) && val > 0) { hasNumbers = true; break; }
+    }
+    if (hasNumbers) nameCols.push({ idx: c, name: name });
+  }
+  if (nameCols.length < 2) return null;
+
+  // It's a matrix format! Unpivot it.
+  const manualDate = document.getElementById('excelDate').value;
+  const items = [];
+  const errors = [];
+
+  for (let r = 1; r < rows.length; r++) {
+    const row = rows[r];
+    const rowDate = toDateStr(row[0]) || manualDate;
+    if (!rowDate) {
+      errors.push('第 ' + (r+1) + ' 行: 日期无效');
+      continue;
+    }
+    for (const p of nameCols) {
+      let price = parseFloat(row[p.idx]);
+      if (isNaN(price)) {
+        const raw = String(row[p.idx] || '').replace(/[\u00a5\uffe5$\u20ac,\s]/g, '');
+        price = parseFloat(raw);
+      }
+      if (!isNaN(price) && price > 0) {
+        items.push({ name: p.name, price: price, date: rowDate });
+      }
+    }
+  }
+
+  return { items: items, errors: errors, nameCount: nameCols.length, rowCount: rows.length - 1 };
+}
+
+function handleExcelFile(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  document.getElementById('excelFileName').textContent = file.name;
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    try {
+      const data = new Uint8Array(e.target.result);
+      const workbook = XLSX.read(data, { type: 'array' });
+      const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+      const jsonData = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '' });
+      if (!jsonData.length || jsonData.length < 2) {
+        showToast('⚠ Excel 为空或只有表头，无数据行');
+        return;
+      }
+      // Filter out fully empty rows
+      excelData = jsonData.filter(row => row.some(cell => String(cell).trim() !== ''));
+      if (excelData.length < 2) {
+        showToast('⚠ Excel 中无数据行');
+        return;
+      }
+      excelHeaders = excelData[0] || [];
+
+      // Check for matrix/pivot format first
+      const matrixResult = detectMatrixAndUnpivot(excelData);
+      if (matrixResult) {
+        // Matrix format detected - store transformed data and show preview
+        window.__matrixItems = matrixResult.items;
+        document.getElementById('excelColumnMapping').style.display = 'none';
+        document.getElementById('excelImportBtn').disabled = false;
+        const preview = document.getElementById('excelPreview');
+        const count = document.getElementById('excelCount');
+        count.textContent = matrixResult.items.length;
+        preview.style.display = '';
+        let html = '<div style="font-size:13px;margin-bottom:6px;color:var(--primary);font-weight:500">';
+        html += '\u25b6 检测到矩阵格式（' + matrixResult.nameCount + ' 个品名 x ' + matrixResult.rowCount + ' 个日期），已自动展开为长表';
+        html += '</div>';
+        html += '<div style="font-size:13px;margin-bottom:6px">';
+        html += '<span style="color:var(--success)">\u2713 ' + matrixResult.items.length + ' 条可导入</span>';
+        if (matrixResult.errors.length) {
+          html += ' &nbsp; <span style="color:var(--danger)">\u26a0 ' + matrixResult.errors.length + ' 行跳过</span>';
+        }
+        html += '</div>';
+        html += matrixResult.items.slice(0, 20).map((item, i) =>
+          '<div class="item">' + (i+1) + '. ' + escHtml(item.name) + ' | \u00a5' + item.price + ' | ' + item.date + '</div>'
+        ).join('');
+        if (matrixResult.items.length > 20) {
+          html += '<div style="color:var(--gray-500);font-size:12px">...共 ' + matrixResult.items.length + ' 条</div>';
+        }
+        preview.innerHTML = html;
+      } else {
+        // Normal format - show column mapping
+        const guess = guessColumns(excelData);
+        populateColumnMapping(guess);
+        toggleExcelDateMode();
+        updateExcelPreview();
+        document.getElementById('excelColumnMapping').style.display = '';
+        document.getElementById('excelImportBtn').disabled = false;
+      }
+    } catch(err) {
+      showToast('⚠ 读取 Excel 失败：' + err.message);
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function populateColumnMapping(guess) {
+  const nameSelect = document.getElementById('excelNameCol');
+  const priceSelect = document.getElementById('excelPriceCol');
+  const dateSelect = document.getElementById('excelDateCol');
+
+  nameSelect.innerHTML = excelHeaders.map((h, i) =>
+    '<option value="' + i + '"' + (i === guess.nameIdx ? ' selected' : '') + '>' + escHtml(String(h || '列' + (i+1))) + '</option>'
+  ).join('');
+  priceSelect.innerHTML = excelHeaders.map((h, i) =>
+    '<option value="' + i + '"' + (i === guess.priceIdx ? ' selected' : '') + '>' + escHtml(String(h || '列' + (i+1))) + '</option>'
+  ).join('');
+  // Date column: includes "— 统一日期 —" option at value -1
+  dateSelect.innerHTML = '<option value="-1">— 统一日期 —</option>' +
+    excelHeaders.map((h, i) =>
+      '<option value="' + i + '"' + (i === guess.dateIdx ? ' selected' : '') + '>' + escHtml(String(h || '列' + (i+1))) + '</option>'
+    ).join('');
+}
+
+// Show/hide manual date picker based on whether a date column is selected
+function toggleExcelDateMode() {
+  const dateCol = document.getElementById('excelDateCol').value;
+  const manualDateGroup = document.getElementById('excelManualDateGroup');
+  if (manualDateGroup) {
+    manualDateGroup.style.display = (dateCol === '-1' || dateCol === '') ? '' : 'none';
+  }
+}
+
+function parseExcelItems() {
+  const nameIdx = parseInt(document.getElementById('excelNameCol').value);
+  const priceIdx = parseInt(document.getElementById('excelPriceCol').value);
+  const dateIdx = parseInt(document.getElementById('excelDateCol').value);
+  const manualDate = document.getElementById('excelDate').value;
+  const useRowDate = (dateIdx >= 0 && !isNaN(dateIdx));
+
+  const items = [];
+  const errors = [];
+  // Skip header row (index 0)
+  for (let r = 1; r < excelData.length; r++) {
+    const row = excelData[r];
+    const name = String(row[nameIdx] || '').trim();
+    if (!name) {
+      errors.push('第 ' + (r+1) + ' 行: 品名为空');
+      continue;
+    }
+    // Parse price: try direct number, then strip currency symbols
+    let price = parseFloat(row[priceIdx]);
+    if (isNaN(price)) {
+      const raw = String(row[priceIdx] || '').replace(/[¥￥$€,\s]/g, '');
+      price = parseFloat(raw);
+    }
+    if (isNaN(price) || price <= 0) {
+      errors.push('第 ' + (r+1) + ' 行: 无效价格 (' + row[priceIdx] + ')');
+      continue;
+    }
+    // Parse date
+    let date = '';
+    if (useRowDate) {
+      const parsed = toDateStr(row[dateIdx]);
+      if (parsed) {
+        date = parsed;
+      } else {
+        date = manualDate;
+        errors.push('第 ' + (r+1) + ' 行: 日期无效，使用统一日期 ' + manualDate);
+      }
+    } else {
+      date = manualDate;
+    }
+    if (!date) {
+      errors.push('第 ' + (r+1) + ' 行: 日期为空');
+      continue;
+    }
+    items.push({ name: name, price: price, date: date });
+  }
+  return { items: items, errors: errors };
+}
+
+function updateExcelPreview() {
+  const result = parseExcelItems();
+  const preview = document.getElementById('excelPreview');
+  const count = document.getElementById('excelCount');
+  count.textContent = result.items.length;
+
+  if (!result.items.length && !result.errors.length) {
+    preview.style.display = 'none';
+    return;
+  }
+  preview.style.display = '';
+  let html = '<div style="font-size:13px;margin-bottom:6px">';
+  if (result.items.length) {
+    html += '<span style="color:var(--success)">✓ ' + result.items.length + ' 条可导入</span>';
+  }
+  if (result.errors.length) {
+    html += ' &nbsp; <span style="color:var(--danger)">⚠ ' + result.errors.length + ' 行跳过</span>';
+  }
+  html += '</div>';
+
+  if (result.items.length) {
+    html += result.items.slice(0, 30).map((item, i) =>
+      '<div class="item">' + (i+1) + '. ' + escHtml(item.name) + ' | ¥' + item.price + ' | ' + item.date + '</div>'
+    ).join('');
+    if (result.items.length > 30) {
+      html += '<div style="color:var(--gray-500);font-size:12px">...共 ' + result.items.length + ' 条</div>';
+    }
+  }
+  if (result.errors.length) {
+    html += '<div style="margin-top:8px">';
+    html += result.errors.slice(0, 5).map(e =>
+      '<div class="item" style="color:var(--danger)">✗ ' + escHtml(e) + '</div>'
+    ).join('');
+    if (result.errors.length > 5) {
+      html += '<div style="color:var(--gray-500);font-size:12px">...还有 ' + (result.errors.length - 5) + ' 行</div>';
+    }
+    html += '</div>';
+  }
+  preview.innerHTML = html;
+}
+
+async function importExcel() {
+  // Check if we have matrix-transformed data
+  if (window.__matrixItems && window.__matrixItems.length > 0) {
+    const items = window.__matrixItems;
+    await DATA.bulkAdd(items);
+    showToast('\u2713 成功导入 ' + items.length + ' 条记录（矩阵格式展开）');
+    window.__matrixItems = null;
+    resetExcelImport();
+    await loadData();
+    renderQuickProducts();
+    renderTrendProductList();
+    renderHistory();
+    renderOverview();
+    renderAllProducts();
+    return;
+  }
+
+  const manualDate = document.getElementById('excelDate').value;
+  if (!manualDate) { showToast('请选择报价日期（统一日期）'); return; }
+  const result = parseExcelItems();
+  if (!result.items.length) { showToast('没有可导入的数据'); return; }
+  await DATA.bulkAdd(result.items);
+  let msg = '\u2713 成功导入 ' + result.items.length + ' 条记录';
+  if (result.errors.length) msg += '\uff0c' + result.errors.length + ' 行跳过';
+  showToast(msg);
+  resetExcelImport();
+  await loadData();
+  renderQuickProducts();
+  renderTrendProductList();
+  renderHistory();
+  renderOverview();
+  renderAllProducts();
+  const impDate = document.getElementById("excelDate").value;
+  if (impDate) showPriceChangeReport(impDate);
+  showPriceChangeReport(new Date().toISOString().slice(0, 10));
+}
+
+function resetExcelImport() {
+  document.getElementById('excelFile').value = '';
+  document.getElementById('excelFileName').textContent = '未选择文件';
+  document.getElementById('excelPreview').style.display = 'none';
+  document.getElementById('excelColumnMapping').style.display = 'none';
+  document.getElementById('excelImportBtn').disabled = true;
+  document.getElementById('excelCount').textContent = '0';
+  excelData = [];
+  excelHeaders = [];
+  window.__matrixItems = null;
+}
+
+// ======================== Trend ========================
+function renderTrendProductList() {
+  const container = document.getElementById('trendProductList');
+  container.innerHTML = allNames.map(n =>
+    '<button class="' + (n === selectedTrendName ? 'selected' : '') + '" onclick="selectTrendProduct(\'' + escHtml(n) + '\')">' + escHtml(n) + '</button>'
+  ).join('');
+}
+
+function filterTrendProducts() {
+  const q = document.getElementById('trendSearch').value.trim().toLowerCase();
+  const container = document.getElementById('trendProductList');
+  if (!q) { renderTrendProductList(); return; }
+  const filtered = allNames.filter(n => n.toLowerCase().includes(q));
+  container.innerHTML = filtered.map(n =>
+    '<button class="' + (n === selectedTrendName ? 'selected' : '') + '" onclick="selectTrendProduct(\'' + escHtml(n) + '\')">' + escHtml(n) + '</button>'
+  ).join('');
+}
+
+function selectTrendProduct(name) {
+  selectedTrendName = name;
+  renderTrendProductList();
+  filterTrendProducts();
+  updateTrendChart(name);
+}
+
+async function updateTrendChart(name) {
+  const records = await DATA.getProductHistory(name);
+  if (!records.length) {
+    document.getElementById('trendStats').innerHTML = '';
+    if (currentChart) { currentChart.destroy(); currentChart = null; }
+    return;
+  }
+  const prices = records.map(r => r.price);
+  const latest = prices[prices.length - 1];
+  const max = Math.max(...prices);
+  const min = Math.min(...prices);
+  const avg = prices.reduce((a,b) => a+b, 0) / prices.length;
+  document.getElementById('trendStats').innerHTML =
+    '<div class="stat-item"><div class="value">' + latest + '</div><div class="label">最新价</div></div>' +
+    '<div class="stat-item"><div class="value">' + max + '</div><div class="label">最高价</div></div>' +
+    '<div class="stat-item"><div class="value">' + min + '</div><div class="label">最低价</div></div>' +
+    '<div class="stat-item"><div class="value">' + avg.toFixed(1) + '</div><div class="label">均价</div></div>';
+
+  const ctx = document.getElementById('priceChart').getContext('2d');
+  if (currentChart) currentChart.destroy();
+  currentChart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: records.map(r => r.date),
+      datasets: [{
+        label: name,
+        data: records.map(r => r.price),
+        borderColor: '#2b6cb0',
+        backgroundColor: 'rgba(43,108,176,.1)',
+        fill: true,
+        tension: .3,
+        pointRadius: 4,
+        pointHoverRadius: 6,
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: ctx => '¥' + ctx.parsed.y } }
+      },
+      scales: {
+        x: { ticks: { maxTicksLimit: 10, font: { size: 11 } }, grid: { display: false } },
+        y: { beginAtZero: false, ticks: { font: { size: 11 } } }
+      }
+    }
+  });
+}
+
+// ======================== History / Query ========================
+function renderHistory() {
+  const container = document.getElementById('historyList');
+  if (!allPrices.length) {
+    container.innerHTML = '<div class="empty-state"><div class="icon">📭</div><p>暂无报价记录</p></div>';
+    document.getElementById('queryCount').textContent = '';
+    return;
+  }
+  container.innerHTML = allPrices.map((p, i) => {
+    const prevIdx = allPrices.findIndex((pp, j) => j > i && pp.name === p.name);
+    let changeHtml = '';
+    if (prevIdx >= 0) {
+      const prev = allPrices[prevIdx];
+      const diff = p.price - prev.price;
+      if (diff > 0) changeHtml = '<span class="change-indicator price-up">↑' + diff.toFixed(1) + '</span>';
+      else if (diff < 0) changeHtml = '<span class="change-indicator price-down">↓' + Math.abs(diff).toFixed(1) + '</span>';
+      else changeHtml = '<span class="change-indicator price-same">→</span>';
+    }
+    return '<div class="history-item"><div><div class="name">' + escHtml(p.name) + '</div><div class="date">' + p.date + '</div></div><div class="price">¥' + p.price + changeHtml + '</div></div>';
+  }).join('');
+  document.getElementById('queryCount').textContent = '共 ' + allPrices.length + ' 条';
+}
+
+function filterHistory() {
+  const q = document.getElementById('querySearch').value.trim().toLowerCase();
+  const date = document.getElementById('queryDate').value;
+  let filtered = allPrices;
+  if (q) filtered = filtered.filter(p => p.name.toLowerCase().includes(q));
+  if (date) filtered = filtered.filter(p => p.date === date);
+  const container = document.getElementById('historyList');
+  if (!filtered.length) {
+    container.innerHTML = '<div class="empty-state"><div class="icon">🔍</div><p>无匹配结果</p></div>';
+    document.getElementById('queryCount').textContent = '';
+    return;
+  }
+  container.innerHTML = filtered.map(p => {
+    const prevIdx = allPrices.findIndex((pp, j) => j > allPrices.indexOf(p) && pp.name === p.name);
+    let changeHtml = '';
+    if (prevIdx >= 0) {
+      const prev = allPrices[prevIdx];
+      const diff = p.price - prev.price;
+      if (diff > 0) changeHtml = '<span class="change-indicator price-up">↑' + diff.toFixed(1) + '</span>';
+      else if (diff < 0) changeHtml = '<span class="change-indicator price-down">↓' + Math.abs(diff).toFixed(1) + '</span>';
+      else changeHtml = '<span class="change-indicator price-same">→</span>';
+    }
+    return '<div class="history-item"><div><div class="name">' + escHtml(p.name) + '</div><div class="date">' + p.date + '</div></div><div class="price">¥' + p.price + changeHtml + '</div></div>';
+  }).join('');
+  document.getElementById('queryCount').textContent = '共 ' + filtered.length + ' 条';
+}
+
+function clearQueryFilters() {
+  document.getElementById('querySearch').value = '';
+  document.getElementById('queryDate').value = '';
+  renderHistory();
+}
+
+// ======================== Overview ========================
+async function renderOverview() {
+  let total, products, dates, latestDate;
+  if (IS_SERVER) {
+    const stats = await DATA.getStats();
+    total = stats.total; products = stats.products;
+    dates = stats.dates; latestDate = stats.latestDate;
+  } else {
+    total = allPrices.length;
+    products = allNames.length;
+    dates = new Set(allPrices.map(p => p.date)).size;
+    latestDate = allPrices.length ? allPrices[0].date : '-';
+  }
+  document.getElementById('overviewStats').innerHTML =
+    '<div class="stat-item"><div class="value">' + total + '</div><div class="label">总记录数</div></div>' +
+    '<div class="stat-item"><div class="value">' + products + '</div><div class="label">品名数量</div></div>' +
+    '<div class="stat-item"><div class="value">' + dates + '</div><div class="label">报价天数</div></div>' +
+    '<div class="stat-item"><div class="value">' + latestDate + '</div><div class="label">最近报价</div></div>';
+}
+
+// ======================== All Products ========================
+function renderAllProducts() {
+  const container = document.getElementById('allProductsList');
+  document.getElementById('productCountLabel').textContent = '共 ' + allNames.length + ' 个品名';
+  if (!allNames.length) { container.innerHTML = '<p style="color:var(--gray-500);font-size:13px">暂无数据</p>'; return; }
+  container.innerHTML = allNames.map(n => '<span class="tag">' + escHtml(n) + '</span>').join('');
+}
+
+// ======================== Export / Import ========================
+async function exportData() {
+  const data = await DATA.exportAll();
+  const blob = new Blob([JSON.stringify({ version: 1, exportDate: new Date().toISOString(), records: data }, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = '报价存档_' + todayStr() + '.json';
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast('⬇ 数据已导出');
+}
+
+async function importData(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const data = JSON.parse(text);
+    const records = data.records || data;
+    if (!Array.isArray(records) || !records.length) { showToast('⚠ 文件格式无效'); return; }
+    let validCount = 0;
+    for (const r of records) { if (r.name && r.price && r.date) validCount++; }
+    if (!validCount) { showToast('⚠ 未找到有效的报价记录'); return; }
+    await DATA.importRecords(records);
+    showToast('✓ 成功导入 ' + validCount + ' 条记录');
+    document.getElementById('importFile').value = '';
+    await loadData();
+    renderQuickProducts();
+    renderTrendProductList();
+    renderHistory();
+    renderOverview();
+    renderAllProducts();
+  } catch(e) {
+    showToast('⚠ 导入失败：文件格式错误');
+  }
+}
+
+function confirmClear() {
+  if (confirm('确定要清空所有报价数据吗？此操作不可恢复！\n建议先导出备份。')) {
+    if (confirm('再次确认：清空所有数据？')) {
+      clearAllData();
+    }
+  }
+}
+
+async function clearAllData() {
+  await DATA.clear();
+  showToast('🗑 所有数据已清空');
+  await loadData();
+  renderQuickProducts();
+  renderTrendProductList();
+  renderHistory();
+  renderOverview();
+  renderAllProducts();
+  if (currentChart) { currentChart.destroy(); currentChart = null; }
+  document.getElementById('trendStats').innerHTML = '';
+}
+
+
+
+// ======================== Price Change Comparison ========================
+
+function hideReport() {
+  document.getElementById('reportCard').classList.add('hidden');
+}
+
+async function showPriceChangeReport(todayDate) {
+  if (!todayDate) return;
+  const todayPrices = await DATA.getPricesByDate(todayDate);
+  if (!todayPrices || todayPrices.length === 0) return;
+
+  // Find previous date
+  const allDates = new Set();
+  let allData;
+  if (IS_SERVER) {
+    allData = await DATA.loadAll();
+  } else {
+    allData = allPrices;
+  }
+  allData.forEach(p => { if (p.date) allDates.add(p.date); });
+  if (allDates.size < 2) return;
+
+  const sortedDates = Array.from(allDates).sort();
+  const todayIdx = sortedDates.indexOf(todayDate);
+  if (todayIdx <= 0) return;
+  const prevDate = sortedDates[todayIdx - 1];
+
+  const prevPrices = await DATA.getPricesByDate(prevDate);
+  if (!prevPrices || prevPrices.length === 0) return;
+
+  // Build maps
+  const prevMap = {};
+  prevPrices.forEach(p => { prevMap[p.name] = p.price; });
+  const todayMap = {};
+  todayPrices.forEach(p => { todayMap[p.name] = p.price; });
+
+  // Compare
+  const changes = [];
+  for (const name in todayMap) {
+    if (name in prevMap) {
+      const oldPrice = prevMap[name];
+      const newPrice = todayMap[name];
+      const diff = newPrice - oldPrice;
+      if (Math.abs(diff) > 0.001) {
+        const pct = oldPrice > 0 ? ((diff / oldPrice) * 100).toFixed(1) : '-';
+        changes.push({ name: name, oldPrice: oldPrice, newPrice: newPrice, diff: diff, pct: pct });
+      }
+    } else {
+      changes.push({ name: name, oldPrice: null, newPrice: todayMap[name], diff: null, pct: '-', isNew: true });
+    }
+  }
+  for (const name in prevMap) {
+    if (!(name in todayMap)) {
+      changes.push({ name: name, oldPrice: prevMap[name], newPrice: null, diff: null, pct: '-', disappeared: true });
+    }
+  }
+
+  // Show report
+  const reportCard = document.getElementById('reportCard');
+  const dateInfo = document.getElementById('reportDateInfo');
+  const content = document.getElementById('reportContent');
+
+  dateInfo.textContent = todayDate + ' vs ' + prevDate;
+  reportCard.classList.remove('hidden');
+
+  if (changes.length === 0) {
+    content.innerHTML = '<div class="report-none">✓ 所有品名价格与前日一致，无变化</div>';
+    return;
+  }
+
+  changes.sort((a, b) => {
+    if (a.diff === null) return b.diff === null ? 0 : 1;
+    if (b.diff === null) return -1;
+    return Math.abs(b.diff) - Math.abs(a.diff);
+  });
+
+  content.innerHTML = changes.map(item => {
+    let cls = '', arrow = '', diffStr = '';
+    if (item.diff !== null) {
+      if (item.diff > 0) { cls = 'report-up'; arrow = '↑'; }
+      else { cls = 'report-down'; arrow = '↓'; }
+      diffStr = arrow + Math.abs(item.diff).toFixed(1) + ' (' + item.pct + '%)';
+    } else if (item.disappeared) {
+      cls = 'report-down'; diffStr = '✖ 下架/缺失';
+    } else {
+      cls = 'report-up'; diffStr = '★ 新品';
+    }
+    const oldStr = item.oldPrice !== null ? '¥' + item.oldPrice : '-';
+    const newStr = item.newPrice !== null ? '¥' + item.newPrice : '-';
+    return '<div class="report-item">' +
+      '<span class="r-name">' + escHtml(item.name) + '</span>' +
+      '<span class="r-old">' + oldStr + '</span>' +
+      '<span class="r-new">' + newStr + '</span>' +
+      '<span class="r-change ' + cls + '">' + diffStr + '</span></div>';
+  }).join('');
+}
+
+// ======================== Utils ========================
+function escHtml(str) {
+  if (!str) return '';
+  return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+</script>
+</body>
+</html>
